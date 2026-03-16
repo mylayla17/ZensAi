@@ -1,0 +1,39 @@
+{
+  "name": "zensai-contracts",
+  "version": "1.0.0",
+  "description": "ZensAI Smart Contracts for Tether Hackathon WDK Edition 1",
+  "main": "index.js",
+  "scripts": {
+    "compile": "hardhat compile",
+    "test": "hardhat test",
+    "deploy:polygon": "hardhat run scripts/deploy.ts --network polygonAmoy",
+    "deploy:arbitrum": "hardhat run scripts/deploy.ts --network arbitrumSepolia",
+    "deploy:localhost": "hardhat run scripts/deploy.ts --network localhost",
+    "verify": "hardhat verify --network",
+    "clean": "hardhat clean"
+  },
+  "keywords": [
+    "zensai",
+    "tether",
+    "hackathon",
+    "wdk",
+    "escrow",
+    "reputation",
+    "multi-chain"
+  ],
+  "author": "ZensAI Team",
+  "license": "MIT",
+  "devDependencies": {
+    "@nomicfoundation/hardhat-toolbox": "^4.0.0",
+    "@nomicfoundation/hardhat-ethers": "^3.0.0",
+    "@typechain/hardhat": "^9.0.0",
+    "hardhat": "^2.19.0",
+    "typescript": "^5.3.0",
+    "ts-node": "^10.9.0",
+    "@types/node": "^20.10.0",
+    "dotenv": "^16.3.0"
+  },
+  "dependencies": {
+    "@openzeppelin/contracts": "^5.0.0"
+  }
+}

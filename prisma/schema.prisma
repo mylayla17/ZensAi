@@ -1,0 +1,542 @@
+// AgentMesh Database Schema
+// Prisma Schema for Tether Hackathon Galáctica WDK Edition 1
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================
+// User & Authentication
+// ============================================
+
+model User {
+  id            String    @id @default(cuid())
+  email         String    @unique
+  name          String?
+  image         String?
+  walletAddress String?
+  
+  // Relationships
+  agents        Agent[]
+  transactions  Transaction[]
+  messages      Message[]
+  escrows       Escrow[]  @relation("EscrowBuyer")
+  escrowsSeller Escrow[]  @relation("EscrowSeller")
+  reputation    Reputation?
+  channels      ChannelMember[]
+  sessions      Session[]
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([email])
+  @@index([walletAddress])
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String?
+  token             String?
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String?
+  session_state     String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([provider, providerAccountId])
+  @@index([userId])
+}
+
+model Session {
+  id           String  @id @default(cuid())
+  sessionToken String  @unique
+  userId       String
+  user         User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expires      DateTime
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId])
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  createdAt DateTime @default(now())
+
+  @@unique([identifier, token])
+}
+
+// ============================================
+// Agent Models
+// ============================================
+
+enum AgentType {
+  AGENT_WALLETS
+  LENDING_BOTS
+  AUTONOMOUS_DEFI_AGENTS
+  TIPPING_BOTS
+}
+
+enum AgentStatus {
+  IDLE
+  ACTIVE
+  BUSY
+  STOPPED
+  ERROR
+}
+
+model Agent {
+  id          String      @id @default(cuid())
+  name        String
+  description String?
+  type        AgentType
+  status      AgentStatus @default(IDLE)
+  version     String      @default("1.0.0")
+  
+  // Configuration
+  config      String?     // JSON string
+  skills      String?     // JSON array of skills
+  
+  // Chain support
+  chains      String      @default("ethereum") // Comma-separated chain IDs
+  
+  // Ownership
+  userId      String
+  user        User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  // Statistics
+  tasksCompleted Int      @default(0)
+  totalValue     Float    @default(0)
+  reputation     Float    @default(5.0)
+  
+  // Execution logs
+  logs        AgentLog[]
+  
+  // Marketplace
+  listings    AgentListing[]
+  deployments AgentDeployment[]
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId])
+  @@index([type])
+  @@index([status])
+}
+
+model AgentLog {
+  id        String   @id @default(cuid())
+  agentId   String
+  agent     Agent    @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  
+  level     String   @default("info") // debug, info, warn, error
+  message   String
+  metadata  String?  // JSON string
+  
+  createdAt DateTime @default(now())
+
+  @@index([agentId])
+  @@index([createdAt])
+}
+
+model AgentListing {
+  id          String   @id @default(cuid())
+  agentId     String
+  agent       Agent    @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  
+  // Marketplace info
+  price       Float    @default(0)
+  priceType   String   @default("free") // free, fixed, subscription, usage
+  
+  // Stats
+  downloads   Int      @default(0)
+  rating      Float    @default(0)
+  reviews     Int      @default(0)
+  
+  // Status
+  isPublished Boolean  @default(false)
+  isVerified  Boolean  @default(false)
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([isPublished])
+  @@index([rating])
+}
+
+model AgentDeployment {
+  id          String   @id @default(cuid())
+  agentId     String
+  agent       Agent    @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  
+  userId      String
+  status      String   @default("active")
+  config      String?  // JSON string
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([agentId])
+  @@index([userId])
+}
+
+// ============================================
+// Wallet & Transactions
+// ============================================
+
+enum Chain {
+  ETHEREUM
+  POLYGON
+  ARBITRUM
+  TRON
+  TON
+  SOLANA
+  BITCOIN
+  TRAC
+}
+
+enum TransactionType {
+  SEND
+  RECEIVE
+  ESCROW_DEPOSIT
+  ESCROW_RELEASE
+  X402_PAYMENT
+  SWAP
+  STAKE
+}
+
+enum TransactionStatus {
+  PENDING
+  CONFIRMING
+  CONFIRMED
+  FAILED
+  CANCELLED
+}
+
+model Wallet {
+  id            String   @id @default(cuid())
+  userId        String
+  
+  // Multi-chain wallet: Single mnemonic for all chains
+  mnemonic      String?  // Encrypted with AES-256-GCM
+  mnemonicIv    String?  // IV for AES-GCM
+  mnemonicSalt  String?  // Salt for key derivation
+  mnemonicAuth  String?  // Auth tag for GCM
+  
+  // Derived addresses for all chains (JSON)
+  addresses     String?  // { ethereum: "0x...", bitcoin: "bc1...", trac: "trac1..." }
+  
+  // Primary chain and address (for backwards compatibility)
+  chain         Chain    @default(ETHEREUM)
+  address       String
+  publicKey     String?
+  
+  // Legacy encrypted key (for single-chain wallets)
+  encryptedKey  String?
+  
+  // Balances (cached, updated on query)
+  nativeBalance Float    @default(0)
+  usdtBalance   Float    @default(0)
+  
+  // Transactions
+  transactions  Transaction[]
+  
+  // Trac Network wallet
+  tracWallet    TracWallet?
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([userId])  // One multi-chain wallet per user
+  @@index([userId])
+  @@index([address])
+}
+
+model TracWallet {
+  id              String   @id @default(cuid())
+  walletId        String   @unique
+  wallet          Wallet   @relation(fields: [walletId], references: [id], onDelete: Cascade)
+  
+  // Trac Network keys
+  tracAddress     String   @unique  // trac1... (bech32m)
+  publicKey       String            // Hex pubkey (32 bytes)
+  encryptedPrivKey String           // AES-256-GCM encrypted (64 bytes: 32 seed + 32 pubkey)
+  keyIv           String            // IV for decryption
+  keySalt         String            // Salt for key derivation
+  keyAuthTag      String            // GCM auth tag
+  
+  // MSB integration (Mainnet Settlement Bus)
+  msbAddress      String?           // MSB settlement address
+  
+  // Balance (cached)
+  tnkBalance      Float    @default(0)
+  balanceUpdated  DateTime?
+  
+  // Peer identity
+  peerPubKey      String?           // P2P transport pubkey
+  
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([tracAddress])
+}
+
+model Transaction {
+  id          String            @id @default(cuid())
+  walletId    String?
+  wallet      Wallet?           @relation(fields: [walletId], references: [id], onDelete: SetNull)
+  
+  userId      String
+  user        User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  // Transaction details
+  type        TransactionType
+  status      TransactionStatus @default(PENDING)
+  chain       Chain
+  
+  // Amounts
+  amount      Float
+  fee         Float             @default(0)
+  
+  // Addresses
+  fromAddress String
+  toAddress   String
+  
+  // Blockchain data
+  txHash      String?           @unique
+  blockNumber BigInt?
+  
+  // x402 specific
+  x402Url     String?
+  expiresAt   DateTime?
+  
+  // Metadata
+  metadata    String?           // JSON string
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId])
+  @@index([txHash])
+  @@index([status])
+  @@index([createdAt])
+}
+
+// ============================================
+// P2P Messaging (Sidechannel)
+// ============================================
+
+model Channel {
+  id          String   @id @default(cuid())
+  name        String   @unique
+  
+  // Channel type
+  isPublic    Boolean  @default(true)
+  isEntry     Boolean  @default(false)
+  
+  // Owner
+  ownerId     String?
+  
+  // Configuration
+  config      String?  // JSON string (PoW difficulty, rate limits, etc.)
+  
+  // Stats
+  memberCount Int      @default(0)
+  messageCount Int     @default(0)
+  
+  // Relationships
+  members     ChannelMember[]
+  messages    Message[]
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([name])
+  @@index([isPublic])
+}
+
+model ChannelMember {
+  id        String   @id @default(cuid())
+  channelId String
+  channel   Channel  @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  // Permissions
+  role      String   @default("member") // owner, admin, member
+  
+  // Invite
+  inviteKey String?  // Encrypted invite if invite-only
+  
+  joinedAt DateTime @default(now())
+
+  @@unique([channelId, userId])
+  @@index([channelId])
+  @@index([userId])
+}
+
+model Message {
+  id        String   @id @default(cuid())
+  channelId String
+  channel   Channel  @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  
+  userId    String?
+  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  
+  // Message content
+  content   String
+  
+  // Metadata
+  fromPeer  String?  // P2P pubkey
+  signature String?  // Message signature
+  
+  // Proof of Work
+  powNonce  Int?
+  powDifficulty Int?
+  
+  // Relay
+  relayedBy String?
+  ttl       Int      @default(3)
+  
+  createdAt DateTime @default(now())
+
+  @@index([channelId])
+  @@index([createdAt])
+}
+
+// ============================================
+// Escrow & Reputation
+// ============================================
+
+enum EscrowStatus {
+  CREATED
+  FUNDED
+  RELEASED
+  DISPUTED
+  CANCELLED
+  REFUNDED
+}
+
+model Escrow {
+  id          String        @id @default(cuid())
+  
+  // Parties
+  buyerId     String
+  buyer       User          @relation("EscrowBuyer", fields: [buyerId], references: [id])
+  sellerId    String
+  seller      User          @relation("EscrowSeller", fields: [sellerId], references: [id])
+  
+  // Transaction
+  amount      Float
+  chain       Chain
+  tokenSymbol String        @default("USDT")
+  
+  // Status
+  status      EscrowStatus  @default(CREATED)
+  
+  // Blockchain
+  escrowAddress String?
+  txHashDeposit String?
+  txHashRelease String?
+  
+  // Agent reference
+  agentId     String?
+  
+  // Timing
+  expiresAt   DateTime
+  
+  // Dispute
+  disputeReason String?
+  disputeResolvedAt DateTime?
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([buyerId])
+  @@index([sellerId])
+  @@index([status])
+}
+
+model Reputation {
+  id        String   @id @default(cuid())
+  userId    String   @unique
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  // Scores
+  overall   Float    @default(5.0)
+  agentWallets Float  @default(5.0)
+  lendingBots  Float  @default(5.0)
+  defiAgents    Float @default(5.0)
+  tippingBots   Float @default(5.0)
+  
+  // Stats
+  totalTransactions Int @default(0)
+  successfulTransactions Int @default(0)
+  disputes Int @default(0)
+  disputesWon Int @default(0)
+  
+  // Reviews
+  reviewCount Int @default(0)
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId])
+  @@index([overall])
+}
+
+model Review {
+  id        String   @id @default(cuid())
+  
+  reviewerId String
+  revieweeId String
+  
+  // Rating
+  rating    Int      // 1-5
+  
+  // Content
+  comment   String?
+  
+  // Reference
+  escrowId  String?
+  agentId   String?
+  
+  createdAt DateTime @default(now())
+
+  @@index([revieweeId])
+  @@index([createdAt])
+}
+
+// ============================================
+// Analytics & Metrics
+// ============================================
+
+model Metric {
+  id        String   @id @default(cuid())
+  
+  name      String
+  value     Float
+  tags      String?  // JSON string
+  
+  createdAt DateTime @default(now())
+
+  @@index([name])
+  @@index([createdAt])
+}
